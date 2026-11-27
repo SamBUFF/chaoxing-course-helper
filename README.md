@@ -1,35 +1,62 @@
 # chaoxing-course-helper
 
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node](https://img.shields.io/badge/Node-22%2B-339933?logo=node.js&logoColor=white)](#安装)
+[![Node](https://img.shields.io/badge/Node-22%2B-339933?logo=node.js&logoColor=white)](#安装与前置准备)
 
-> 超星学习通 / 泛雅课程自动化：视频真播到达标、PPT/PDF 任务点走阅读流程、章节测验作答、空白小节补访问，最终让整门课目录**全部显示绿勾**。
+> 超星学习通 / 泛雅课程全流程自动化 **Agent Skill**：视频按平台允许倍速真播到达标、PPT/PDF 文档任务点走完阅读流程、章节测验截图读题与作答（含简答题）、空白小节补绿勾，以及作业/考试收尾核查，最终让整门课目录**全部显示绿勾**。
 
-**Agent Skill**，供 [WorkBuddy](https://www.workbuddy.cn) 这类支持 skill 的 Agent 加载，不是开箱即用的程序。
+遵循 Agent Skills 规范，供 [WorkBuddy](https://www.workbuddy.cn)、Claude Code、Cursor、Antigravity 等支持 Skill 的 AI Agent 加载使用（不是独立开箱即用的桌面程序）。
 
 ---
 
-## 安装
+## 核心能力
 
-**1. 前置 skill（必需）：`web-access`** —— 本 skill 不碰密码，复用你已登录浏览器的调试端口。先跑：
+- **视频真播到达标**：自动逐节切换标签页、最高 2x 倍速真实播放，内置后台焦点保活（不跳进度、不伪造上报）
+- **文档任务点阅读**：自动触发 PPT / PDF 阅读完成流程并校验任务点状态
+- **章节测验与简答题**：针对超星题面字体混淆（`font-cxsecret`）自动逐题截图由 Agent 视觉读题，支持单选 / 多选 / 判断 / UEditor 简答题填写；**默认不交卷**，仅在明确指令下提交
+- **空白小节补绿勾**：自动打开无任务点的橙色 `0` 小节，让课程目录全绿
+- **收尾全面核查**：独立核查「作业列表」与「考试列表」，避免章节全绿但漏交课后作业
+- **内置常见通识课参考库**：`references/` 已内置劳动教育、思想道德与法治、大学生心理健康教育三门课的已核验题库（其他课程亦可自动截图读题作答）
+
+---
+
+## 安装与前置准备
+
+### 前提条件
+
+- **Node.js 22+**
+- **Chrome / Edge 浏览器**：提前登录超星学习通，并在浏览器地址栏打开 `chrome://inspect/#remote-debugging`（Edge 为 `edge://inspect/#remote-debugging`），勾选 **Allow remote debugging for this browser instance**。
+
+### 1. 安装前置 Skill（必需）：`web-access`
+
+本 Skill 不接触账号密码，复用你已登录浏览器的调试端口。请先安装 [`web-access`](https://github.com/eze-is/web-access) 并验证环境：
 
 ```bash
 node "$HOME/.workbuddy/skills/web-access/scripts/check-deps.mjs"
-# 要看到 browser: ok
+# 确认输出包含 browser: ok
 ```
 
-**2. 装本 skill：**
+### 2. 安装本 Skill
 
 ```bash
+# WorkBuddy 目录示例（其他 Agent 请替换为对应的 skills 目录，如 ~/.claude/skills 或 ~/.gemini/config/skills）
 git clone https://github.com/SamBUFF/chaoxing-course-helper.git \
   "$HOME/.workbuddy/skills/chaoxing-course-helper"
 ```
 
-**3. 起中继（建议）：** `node "$HOME/.workbuddy/skills/chaoxing-course-helper/scripts/relay.mjs"` 后台常驻。不起则每条命令都弹「允许调试」。
+### 3. 启动 CDP 中继（建议）
+
+Chrome 对每次新建的调试 WebSocket 连接都会弹出「允许调试」。建议后台常驻本地中继（Agent 执行时也会按需检查，或可提前手动启动）：
+
+```bash
+node "$HOME/.workbuddy/skills/chaoxing-course-helper/scripts/relay.mjs"
+```
 
 ---
 
-## 复制这段话给 Agent
+## 使用方法（复制话术给 Agent）
+
+在浏览器中打开目标课程目录页，复制地址栏完整链接（形如 `https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu?...`），把下面这段话发给 Agent 即可：
 
 ```text
 用 chaoxing-course-helper 完成这门课：
@@ -39,61 +66,86 @@ git clone https://github.com/SamBUFF/chaoxing-course-helper.git \
 做完报「任务点 N/M 前后对比」「每个测验的分数」「每题答案 + 一句考点」。
 ```
 
-链接取浏览器地址栏里 `mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu?...` 的完整地址。改一个词就能换玩法：
+### 常用玩法切换
 
-| 改成 | 效果 |
+只需替换上面话术中的要求，即可控制自动化范围与提交策略：
+
+| 替换写法 | 实际效果 |
 |---|---|
-| 「完成」→「学完」 | 只填答案，**不交卷** |
-| 「完成这门课」→「把视频和文档学完，章节测验不要动」 | 只刷任务点 |
-| 「完成这门课」→「只读看一下进度，先别开跑」 | 只列待办清单 |
-| 「完成这门课」→「核查有没有漏掉的作业和考试」 | 收尾核查 |
+| 「完成」→「学完（只填答案，不交卷）」 | 刷完视频/文档并填好测验答案，**不提交**由你人工复核 |
+| 「把视频和文档学完，章节测验先不要动」 | 只刷视频与 PPT/PDF 任务点，不碰测验 |
+| 「只学习第 X 章（或指定小节）的任务点」 | 定向完成指定章节，适合分批学习 |
+| 「只读核查当前进度与待办，先别开跑」 | 仅输出 `N/M` 进度与待办清单，不产生学习操作 |
+| 「核查这门课有没有漏掉的作业和考试」 | 仅做作业列表与考试列表收尾核查 |
 
 ---
 
-## 命令
+## 脚本命令参考
+
+> 日常使用时由 Agent 自动调用；如需手动调试，可在任意工作目录执行（运行状态与产物统一保存在当前目录的 `./.chaoxing/`）：
 
 ```bash
 SK="$HOME/.workbuddy/skills/chaoxing-course-helper"
-node "$SK/scripts/drive.mjs" init "<课程URL>"   # 解析参数
-node "$SK/scripts/drive.mjs" verify             # 任务点 N/M + 待办清单（唯一进度真值）
-node "$SK/scripts/drive.mjs" run                # 学章节（视频/文档，--only/--max/--pass）
-node "$SK/scripts/drive.mjs" visit              # 补空白小节的绿勾
-node "$SK/scripts/quizcard.mjs" open <kid>      # 打开章节测验
-node "$SK/scripts/quizcard.mjs" shot all        # 逐题截图读题（题面被混淆）
-node "$SK/scripts/quizcard.mjs" fill ans.json   # 填涂 {"1":"D","6":"AC","9":"对"}
-node "$SK/scripts/quizcard.mjs" filltext 1 a.txt# 简答题写文本
-node "$SK/scripts/quizcard.mjs" submit --yes    # 提交（不可逆）
-node "$SK/scripts/course-todo.mjs"              # 作业列表 + 考试列表
+
+node "$SK/scripts/drive.mjs" init "<课程URL>"    # 解析课程参数并建立工作 tab
+node "$SK/scripts/drive.mjs" verify              # 统计已完成任务点 N/M + 待办清单（进度唯一真值）
+node "$SK/scripts/drive.mjs" run                 # 刷章节任务点（视频/文档，支持 --only / --max / --pass）
+node "$SK/scripts/drive.mjs" visit               # 逐个访问空白小节补绿勾
+node "$SK/scripts/quizcard.mjs" open <kid>       # 打开指定小节的章节测验
+node "$SK/scripts/quizcard.mjs" shot all         # 逐题截图读题（应对字体混淆）
+node "$SK/scripts/quizcard.mjs" fill ans.json    # 填涂客观题，如 {"1":"D","6":"AC","9":"对"}
+node "$SK/scripts/quizcard.mjs" filltext 1 a.txt # 简答题写入 UEditor 文本
+node "$SK/scripts/quizcard.mjs" submit --yes     # 提交测验（不可逆）
+node "$SK/scripts/course-todo.mjs"               # 核查独立作业列表 + 考试列表
 ```
 
-产物统一写在当前目录的 `./.chaoxing/`。
+---
+
+## 目录结构
+
+```text
+chaoxing-course-helper/
+├── SKILL.md                          # Agent Skill 主指令与工作流规范
+├── scripts/
+│   ├── relay.mjs                     # 本地 CDP 常驻中继（免去反复弹窗授权）
+│   ├── drive.mjs                     # 课程初始化、进度核验、视频/文档任务点驱动与空白小节补访问
+│   ├── quizcard.mjs                  # 章节内测验的开卡、截图、填涂、简答写入、提交与结果回读
+│   ├── course-todo.mjs               # 课程独立作业与考试入口核查
+│   ├── chaoxing.mjs                  # 作业列表（work/list）拉题、作答、交卷与标准答案抓取
+│   └── lib-cdp.mjs                   # 底层 CDP 连接与中继回落封装
+└── references/
+    ├── chaoxing-dom.md               # 超星页面 DOM 结构与选择器参考
+    ├── labor-course-bank.md          # 劳动教育课已核验参考题库
+    ├── ideology-law-bank.md          # 思想道德与法治已核验参考题库
+    └── mental-health-bank.md         # 大学生心理健康教育已核验参考题库
+```
 
 ---
 
-## 硬边界
+## 硬边界（风控与安全原则）
 
-1. **视频只真播。** 倍速上限 2x，设 4x 会被重置并暂停；不跳进度、不伪造上报。
-2. **默认不交卷。** 只有你说「完成 / 提交」才交。
-3. **不覆盖已有成绩。** 重做会覆盖上次成绩，没要求提分就不做。
-4. **同一账号只开一个章节页。** 并行会被判「多终端登录」，视频直接中断，且该警告页 JS 永久挂起。
-5. **章节全绿 ≠ 整门课完成。** 作业和考试是独立入口，收尾必须核查。
+1. **视频只真播**：倍速上限 `2x`（设 `4x` 会被平台重置并暂停）；不跳进度、不伪造上报接口。
+2. **默认不交卷**：`submit` 必须显式 `--yes`，只有用户明确说「完成 / 提交 / 交掉」才提交。
+3. **不覆盖已有成绩**：重做会覆盖历史成绩，未要求提分时不触发重做。
+4. **单账号单章节页串行**：同一账号同时打开两个章节页会触发「多终端登录」风控，导致视频中断且警告页 JS 永久挂起。
+5. **章节全绿 ≠ 整门课完成**：作业列表与考试为独立入口，收尾阶段必须核查。
 
 ---
 
-## 踩坑
+## 常见踩坑
 
-| 现象 | 处理 |
+| 现象 | 原因与处理 |
 |---|---|
-| 日志停但进程活着，`/eval` 超时 | 多终端登录风控。把 tab 导航回课程首页，关掉并行的 tab |
-| `dump` 显示 `mode:view` 但写「待完成」 | 简答题无选项可解析，**不是**已提交。`shot 1` 看有没有 UEditor，用 `filltext` |
-| 结果页「待批阅」 | 简答题等教师批阅，不是没交上 |
-| 页面「未就绪」 | 重跑一次同一条命令 |
-| 截图题干被吸顶头挡住 | 用 `shot`，别用裸 `Page.captureScreenshot` |
+| 日志停但进程活着，`/eval` 超时 | 触发多终端登录风控。把工作 tab 导航回课程首页，关闭并行的其他章节 tab |
+| `dump` 显示 `mode:view` 但页面写「待完成」 | 纯简答题无客观选项可解析，**并非**已提交。用 `shot 1` 确认 UEditor 后用 `filltext` 作答 |
+| 提交结果页显示「待批阅」 | 含简答/论述题需等待教师批阅，任务点已计完成，无需重做 |
+| 页面提示「未就绪」 | `#iframe` 偶发加载慢，重跑一次同一命令即可 |
+| 截图题干被吸顶头遮挡 | 请使用 `quizcard.mjs shot`，不要直接调用裸 `Page.captureScreenshot` |
 
 ---
 
 ## 免责声明
 
-仅供**个人学习效率**用途。脚本刷课在部分院校属违规，账号、成绩与纪律后果自负。
+仅供**个人学习效率辅助与技术研究**用途。部分院校或平台对自动化辅助工具存在管理规定，请在使用前自行确认相关规范，账号、成绩与相关后果由使用者自行承担。
 
 [MIT](LICENSE) © 2026 SamBUFF
