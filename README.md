@@ -1,4 +1,4 @@
-# chaoxing-labor-course
+# chaoxing-course-helper
 
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/Node-22%2B-339933?logo=node.js&logoColor=white)](#安装)
@@ -21,18 +21,18 @@ node "$HOME/.workbuddy/skills/web-access/scripts/check-deps.mjs"
 **2. 装本 skill：**
 
 ```bash
-git clone https://github.com/SamBUFF/chaoxing-labor-course.git \
-  "$HOME/.workbuddy/skills/chaoxing-labor-course"
+git clone https://github.com/SamBUFF/chaoxing-course-helper.git \
+  "$HOME/.workbuddy/skills/chaoxing-course-helper"
 ```
 
-**3. 起中继（建议）：** `node "$HOME/.workbuddy/skills/chaoxing-labor-course/scripts/relay.mjs"` 后台常驻。不起则每条命令都弹「允许调试」。
+**3. 起中继（建议）：** `node "$HOME/.workbuddy/skills/chaoxing-course-helper/scripts/relay.mjs"` 后台常驻。不起则每条命令都弹「允许调试」。
 
 ---
 
 ## 复制这段话给 Agent
 
 ```text
-用 chaoxing-labor-course 完成这门课：
+用 chaoxing-course-helper 完成这门课：
 <粘贴课程页链接>
 
 章节视频、PPT/PDF 文档任务点、章节测验、课后作业都做掉，
@@ -53,7 +53,7 @@ git clone https://github.com/SamBUFF/chaoxing-labor-course.git \
 ## 命令
 
 ```bash
-SK="$HOME/.workbuddy/skills/chaoxing-labor-course"
+SK="$HOME/.workbuddy/skills/chaoxing-course-helper"
 node "$SK/scripts/drive.mjs" init "<课程URL>"   # 解析参数
 node "$SK/scripts/drive.mjs" verify             # 任务点 N/M + 待办清单（唯一进度真值）
 node "$SK/scripts/drive.mjs" run                # 学章节（视频/文档，--only/--max/--pass）
