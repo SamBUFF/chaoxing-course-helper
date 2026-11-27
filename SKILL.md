@@ -1,5 +1,5 @@
 ---
-name: chaoxing-labor-course
+name: chaoxing-course-helper
 description: 用于超星学习通 / 泛雅（mooc1.chaoxing.com、mooc2-ans.chaoxing.com）课程的全流程代办：按平台允许的倍速把章节视频任务点真实学完、把 PPT/PDF 类文档任务点走完阅读流程、把章节卡片里的测验作答提交，最后让整门课程目录全部显示绿勾。触发场景：用户丢来一个 chaoxing 课程页链接并说「把这门课程的章节都学习掉（学掉的会显示绿勾）」「把这一章的资料都学完」「8.2 的章节测试做一下」「学习通作业帮我做完」「劳动教育课刷完任务点」「完成这门课程」。默认不交卷，用户明确说「完成 / 提交 / 交掉 / 做一下」才提交。
 description_zh: 超星学习通课程自动化：多卡片小节逐个处理（视频真播放至完成 + PPT/PDF 任务点走阅读流程 + 章节测验作答），并补齐无任务点小节的访问，使整门课程目录全绿。适用于「视频/文档任务点 + 章节测验」结构的通识课、思政课、素养课。**必须单 tab 串行**——并行开第二个章节 tab 会触发「多终端登录」风控并把主 tab 跳到 detect 警告页（JS 永久挂起）。内置 CDP 常驻中继避免反复授权、简答题（UEditor）填写与作业/考试收尾核查。
 description_en: Automate Chaoxing (Xuexitong) course completion - handle multi-card sections (play videos to 100% at the platform's max allowed speed, complete PPT/PDF document taskpoints), answer chapter quizzes (including text answers), and open empty sections so the whole course catalog turns green. Built on a self-owned CDP tab with focus emulation and a persistent local CDP relay that avoids repeated debugging permission prompts.
@@ -51,8 +51,8 @@ Chrome 对**每一次**新建到调试端口的 WebSocket 都弹「允许调试�
 
 | 环境 | `$SK` | `$WA` |
 |---|---|---|
-| WorkBuddy | `C:/Users/BUFF/.workbuddy/skills/chaoxing-labor-course` | `C:/Users/BUFF/.workbuddy/skills/web-access` |
-| DSH / DeepSeek Harness | `C:/Users/BUFF/.dsh/skills/chaoxing-labor-course` | `C:/Users/BUFF/.dsh/skills/web-access` |
+| WorkBuddy | `C:/Users/BUFF/.workbuddy/skills/chaoxing-course-helper` | `C:/Users/BUFF/.workbuddy/skills/web-access` |
+| DSH / DeepSeek Harness | `C:/Users/BUFF/.dsh/skills/chaoxing-course-helper` | `C:/Users/BUFF/.dsh/skills/web-access` |
 
 不确定时 `ls` 一下哪条路径存在，不要凭猜。先读 `$WA/references/site-patterns/chaoxing.com.md`（URL 约定与反作弊细节）。
 
