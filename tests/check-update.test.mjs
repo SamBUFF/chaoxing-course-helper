@@ -27,7 +27,7 @@ function runCli(env) {
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, ['scripts/check-update.mjs'], {
       cwd: ROOT,
-      env: { ...process.env, ...env },
+      env: { ...process.env, CX_UPDATE_POPUP: '0', ...env },
     });
     let stdout = '';
     let stderr = '';

@@ -11,7 +11,7 @@
 
 ## 核心能力
 
-- **开工前版本自检**：先查询 GitHub 上的最新 `VERSION`，发现新版时先更新再开工；断网、超时、限流等查询失败情况一律按本地已是最新继续，不阻塞任务
+- **开工前版本自检**：先查询 GitHub 上的最新 `VERSION`，发现新版时终端提示并弹系统提示（Windows 消息框可打开更新日志），先更新再开工；断网、超时、限流等查询失败情况一律按本地已是最新继续，不弹窗、不阻塞任务
 - **视频真播到达标**：自动逐节切换标签页、最高 2x 倍速真实播放，内置后台焦点保活（不跳进度、不伪造上报）；检测到当前公开 CDN 线路限速时，自动调用播放器官方 `selectCDN()` 换线路
 - **工作 tab 恢复**：浏览器重启导致旧调试 tab id 失效时，自动接管同课程已打开的 `studentstudy` 学习页，避免误建重复 tab；平台已记录的进度以 `verify` 为准（接管后仍会按流程重新导航，不承诺保留播放器内的本地位置）
 - **文档任务点阅读**：自动触发 PPT / PDF 阅读完成流程并校验任务点状态
@@ -42,6 +42,14 @@ node "$HOME/.workbuddy/skills/web-access/scripts/check-deps.mjs"
 
 ### 2. 安装本 Skill
 
+**方式 A：下载 Release 安装包，解压后直接拖入（无需 git）**
+
+1. 打开 [Releases](https://github.com/SamBUFF/chaoxing-course-helper/releases/latest)，下载 `chaoxing-course-helper-v<版本>.zip`（Windows）或 `.tar.gz`（macOS / Linux）。
+2. 解压，得到第一层就是 `SKILL.md` 的 `chaoxing-course-helper` 文件夹（不要用 GitHub 自动生成的 “Source code” 压缩包，它的目录名带版本号）。
+3. 把整个 `chaoxing-course-helper` 文件夹拖进你的 skills 目录（如 `~/.dsh/skills/`、`~/.workbuddy/skills/`、`~/.claude/skills/`），重开会话即可使用。
+
+**方式 B：git clone（便于 `git pull` 更新）**
+
 ```bash
 # WorkBuddy 目录示例（其他 Agent 请替换为对应的 skills 目录，如 ~/.claude/skills 或 ~/.gemini/config/skills）
 git clone https://github.com/SamBUFF/chaoxing-course-helper.git \
@@ -57,6 +65,7 @@ node "$HOME/.workbuddy/skills/chaoxing-course-helper/scripts/check-update.mjs"
 ```
 
 - 远端版本更高：按提示先 `git -C "$SK" pull --ff-only` 更新并重读 `SKILL.md`，再开工；
+  - 脚本还会弹系统提示（Windows 为消息框，点「是」打开更新日志；macOS 为系统对话框，Linux 用 `notify-send`），无桌面环境则只保留终端文字；`CX_UPDATE_POPUP=0` 可关闭弹窗；
 - 已是最新：直接开工；
 - 无法查询（断网、超时、限流、非 2xx、版本号格式无效）：按本地已是最新继续，**不报错阻塞**。
 

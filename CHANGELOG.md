@@ -1,5 +1,19 @@
 # 更新日志
 
+## v0.4.2 — 2026-12-17
+
+### 新增
+
+- **更新自检弹窗**：`check-update.mjs` 发现 GitHub 版本更高时，除了原来的终端提示，还会弹系统提示（Windows 为消息框，点「是」可直接打开更新日志；macOS 为系统对话框，Linux 用 `notify-send`）。脚本等待用户点选或关闭弹窗，无人值守最长 120 秒自动关闭；无桌面环境或弹窗启动失败时自动降级为终端文字提示。设置 `CX_UPDATE_POPUP=0` 可关闭弹窗（测试/无人值守用），`CX_UPDATE_POPUP_TIMEOUT_MS` 可调等待上限。查询失败仍按本地最新继续，不弹窗、不阻塞。
+- **Release 安装包**：首个提供独立下载包的版本。Release Assets 提供 `chaoxing-course-helper-v0.4.2.zip`（Windows）与 `.tar.gz`（macOS/Linux），解压后顶层就是 `chaoxing-course-helper/`，可直接拖入 skills 目录，无需 git；README 补充两种安装方式及 SHA-256 校验。
+
+### 验证
+
+- `node --test`：13 项测试全部通过（弹窗在测试中通过 `CX_UPDATE_POPUP=0` 禁用）。
+- 从 Release 压缩包解压出的独立副本执行 13 项测试与 `check-update.mjs` 均通过。
+
+---
+
 ## v0.4.1 — 2026-12-17
 
 v0.4.0 推送后的发布审查补丁：加固中继断线边界与 CDN 自动切换的失败恢复，并更正旧 tab 接管的表述。

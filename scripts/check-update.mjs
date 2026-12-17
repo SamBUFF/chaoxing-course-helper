@@ -13,9 +13,11 @@
  * 可选环境变量：
  *   CX_UPDATE_URL         自定义版本文件地址（镜像或测试用）
  *   CX_UPDATE_TIMEOUT_MS  每个地址的查询超时，默认 4000ms
+ *   CX_UPDATE_POPUP=0     不弹系统提示（仅测试/无人值守需要；更新可用时默认会弹窗）
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const REPO_URL = 'https://github.com/SamBUFF/chaoxing-course-helper';
@@ -128,6 +130,60 @@ export async function checkForUpdate({ localVersion, url, urls = DEFAULT_VERSION
   return { status: 'unreachable', local: localVersion.version, reason: errors.join('；') || '没有可用的版本地址' };
 }
 
+function spawnPopup(command, args, options = {}, timeoutMs = 120000) {
+  try {
+    const child = spawn(command, args, { stdio: 'ignore', windowsHide: true, ...options });
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      child.once('error', () => finish(false)); // 无桌面/缺少通知程序时静默降级，终端提示仍然有效
+      child.once('close', () => finish(true));
+      const timer = setTimeout(() => {
+        try { child.kill(); } catch { /* ignore */ }
+        finish(false); // 无人值守时最长等 120 秒自动关闭，绝不永久卡住
+      }, timeoutMs);
+    });
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+/** 检测到新版本时尽力弹系统提示；等待用户点「是/否」或超时关闭，失败不影响终端提示。 */
+export async function showUpdatePopup({ local, remote, changelogUrl = CHANGELOG_URL } = {}) {
+  const title = 'chaoxing-course-helper 有更新';
+  const message = `发现新版本 v${remote}（本地 v${local}）。\n\n请先更新 chaoxing-course-helper，再开始课程操作。\n更新日志：${changelogUrl}\n\n是否现在打开更新日志？`;
+  const rawTimeout = Number(process.env.CX_UPDATE_POPUP_TIMEOUT_MS || 120000);
+  const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : 120000;
+  if (process.platform === 'win32') {
+    // 用 EncodedCommand 避免中文、引号和路径转义问题；启动隐藏的 PowerShell，只显示 WinForms 消息框。
+    const psQuote = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+    const ps = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      `$title = ${psQuote(title)}`,
+      `$message = ${psQuote(message)}`,
+      `$url = ${psQuote(changelogUrl)}`,
+      '$r = [System.Windows.Forms.MessageBox]::Show($message, $title, [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Information)',
+      'if ($r -eq [System.Windows.Forms.DialogResult]::Yes) { Start-Process $url }',
+    ].join('\n');
+    // Windows PowerShell 5.1 的 -EncodedCommand 要求 UTF-16LE；单引号字符串可原样保留换行和中文。
+    const encoded = Buffer.from(ps, 'utf16le').toString('base64');
+    // 注意：不要加 -WindowStyle Hidden / 隐藏窗口标记，否则 WinForms 消息框也会被一起隐藏；
+    // windowsHide 只隐藏 PowerShell 控制台，消息框在用户桌面正常显示（2026-12-17 CUA 实测）。
+    return spawnPopup('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true }, timeoutMs);
+  }
+  if (process.platform === 'darwin') {
+    const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const script = `display dialog "${esc(message)}" with title "${esc(title)}" buttons {"好"} default button "好" giving up after 60`;
+    return spawnPopup('osascript', ['-e', script], {}, timeoutMs);
+  }
+  return spawnPopup('notify-send', ['--urgency=normal', '--expire-time=15000', title, message], {}, timeoutMs);
+}
+
 async function main() {
   let local = null;
   try { local = readLocalVersion(); } catch { /* 下面按本地无效继续，不阻塞 */ }
@@ -144,6 +200,10 @@ async function main() {
     console.log(`[check-update] 发现新版本 v${r.remote}（本地 v${r.local}）。`);
     console.log(`[check-update] 更新日志：${CHANGELOG_URL}`);
     console.log('[check-update] 请先更新本 skill 并重新读取 SKILL.md，再开始课程操作。');
+    if (process.env.CX_UPDATE_POPUP !== '0') {
+      // 尽力而为：弹窗失败/被禁用时上面的终端提示仍然明确可见；无人值守最多等 120 秒自动关闭。
+      await showUpdatePopup({ local: r.local, remote: r.remote });
+    }
   } else {
     const suffix = r.localAhead ? '（本地版本领先远端）' : '';
     console.log(`[check-update] 已是最新版本 v${r.local}${suffix}，继续运行。`);
