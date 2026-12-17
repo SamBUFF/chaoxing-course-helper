@@ -4,6 +4,7 @@
  *
  * 处理三种任务点：
  *   video/audio —— muted + 2x + 500ms 心跳，真实播放到结尾（完成条件：观看时长 ≥ 90%）
+ *                  视频偏慢时自动调用播放器官方 selectCDN() 换一条公网线路（只换线路，不 seek、不改倍速）
  *   doc(PPT/PDF) —— 走页面自身的阅读遮罩流程 unMaskAndFinishJob()，用 checkJobFinish() 校验
  *   work(章节测验) —— 不自动作答，转 quizcard.mjs
  *
@@ -18,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { connect, navigate, sleep, devtoolsWs } from './lib-cdp.mjs';
+import { pickNextPlayline, isSlowPlayback } from './lib-cdn.mjs';
 
 const WORK = path.resolve('.chaoxing');
 const STATE_FILE = path.join(WORK, 'state.json');
@@ -107,6 +109,37 @@ const jsVState = (idx) => `(()=>{
   }catch(e){return 'ERR:'+e.message}
 })()`;
 
+// 官方播放器的线路信息（2026-12-15 实测）：playlines 的第 i 项才是 selectCDN(i) 的参数。
+const jsCdnState = (idx) => `(()=>{
+  try{
+    const d=document.getElementById('iframe').contentDocument;
+    const c=[...d.querySelectorAll('.ans-attach-ct')][${idx}]; if(!c) return JSON.stringify({err:'nojob'});
+    const f=c.querySelector('iframe'); if(!f||!f.contentDocument) return JSON.stringify({err:'noframe'});
+    const doc=f.contentDocument;
+    const el=doc.querySelector('.video-js'); const p=el&&el.player; const v=doc.querySelector('video');
+    if(!p||!v) return JSON.stringify({err:'no-player'});
+    let cur=null; try{ if(typeof p.currentPlayline==='function') cur=p.currentPlayline(); }catch(e){}
+    let raw=null; try{
+      raw=p.options_&&p.options_.playlines;
+      if(!Array.isArray(raw)&&typeof p.playlines==='function') raw=p.playlines();
+    }catch(e){}
+    const lines=Array.isArray(raw)?raw.map((x)=>({label:String(x&&x.label||''),prefix:String(x&&x.prefix||''),ispublic:!!(x&&x.ispublic),net:String(x&&x.net||'')})):[];
+    return JSON.stringify({prefix:cur&&cur.prefix||'',label:cur&&cur.label||'',lines});
+  }catch(e){return JSON.stringify({err:e.message})}
+})()`;
+
+const jsSelectCdn = (idx, lineIndex) => `(()=>{
+  try{
+    const d=document.getElementById('iframe').contentDocument;
+    const c=[...d.querySelectorAll('.ans-attach-ct')][${idx}]; if(!c) return JSON.stringify({err:'nojob'});
+    const f=c.querySelector('iframe'); if(!f||!f.contentDocument) return JSON.stringify({err:'noframe'});
+    const p=f.contentDocument.querySelector('.video-js').player;
+    if(!p||typeof p.selectCDN!=='function') return JSON.stringify({err:'no-selectCDN'});
+    p.selectCDN(${lineIndex});
+    return JSON.stringify({ok:true});
+  }catch(e){return JSON.stringify({err:e.message})}
+})()`;
+
 const jsScrollTo = (idx) => `(()=>{try{
   const d=document.getElementById('iframe').contentDocument;
   const c=[...d.querySelectorAll('.ans-attach-ct')][${idx}];
@@ -164,14 +197,36 @@ async function readJobs(s, timeoutMs = 20000) {
   return null;
 }
 
-async function playVideo(s, idx, label) {
+async function trySwitchCdn(s, idx, tried) {
+  let st;
+  try { st = JSON.parse(await s.ev(jsCdnState(idx))); }
+  catch (e) { return { ok: false, reason: 'probe-failed', detail: e.message }; }
+  if (!st || st.err) return { ok: false, reason: 'probe-failed', detail: st?.err || 'empty' };
+  const current = String(st.prefix || '');
+  if (current) tried.add(current);
+  const next = pickNextPlayline(st.lines, current, tried);
+  if (!next) return { ok: false, reason: 'no-alternate' };
+  tried.add(next.prefix);
+  let res;
+  try { res = JSON.parse(await s.ev(jsSelectCdn(idx, next.index))); }
+  catch (e) { return { ok: false, reason: 'select-failed', detail: e.message, attempted: next }; }
+  if (!res || !res.ok) return { ok: false, reason: 'select-failed', detail: res?.err || 'unknown', attempted: next };
+  await sleep(1500);
+  return { ok: true, ...next };
+}
+
+async function playVideo(s, idx, label, allowCdn = true) {
   await s.ev(jsScrollTo(idx));
   await sleep(600);
   await s.ev(jsHeartbeat(idx));
   const t0 = Date.now();
   let last = -1, stall = 0, maxDur = 0;
+  let prevT = null, prevWall = Date.now(), slowSamples = 0;
+  const triedCdn = new Set();
+  let cdnExhausted = false;
   for (let tick = 0; tick < 4000; tick++) {
     await sleep(6000);
+    const now = Date.now();
     const raw = await s.ev(jsVState(idx)).catch(() => 'novideo');
     if (!raw || !raw.startsWith('{')) {
       if (++stall > 10) { await s.ev(JS_STOP_HB); return { ok: false, why: 'no-video: ' + raw }; }
@@ -195,6 +250,40 @@ async function playVideo(s, idx, label) {
       // 播放器不一定即时回写 DOM，服务端多半已记录；最终以目录 N/M 为准
       return { ok: true, why: 'ended-unverified', dur: d, sec: (Date.now() - t0) / 1000 };
     }
+
+    // 2x 真播却推不动：优先怀疑当前公网 CDN 线路限速，而不是继续硬等。
+    // 2026-12-15 心理课实测：s2(公网1) 约 157 KB/s，s1(公网2) 约 883 KB/s；
+    // 调官方 selectCDN(1) 后从 0.3~0.6x 恢复约 2x，且不丢当前进度。
+    if (allowCdn && prevT !== null && !o.paused && o.r === 2) {
+      const advanced = o.t - prevT;
+      const elapsed = (now - prevWall) / 1000;
+      if (isSlowPlayback({ advancedSeconds: advanced, elapsedSeconds: elapsed, playbackRate: o.r })) slowSamples++;
+      else slowSamples = 0;
+
+      if (slowSamples >= 2 && !cdnExhausted) {
+        const actual = elapsed > 0 ? (advanced / elapsed).toFixed(2) : '?';
+        const sw = await trySwitchCdn(s, idx, triedCdn);
+        slowSamples = 0;
+        if (sw.ok) {
+          log(`      ⇄ ${label} 播放偏慢（${actual}s/s，${o.r}x 理论 ${o.r.toFixed(2)}）→ 切换官方线路：${sw.label}(${sw.prefix})`);
+          stall = 0;
+          prevT = null;
+          prevWall = Date.now();
+          last = -1;
+          continue;
+        }
+        if (sw.reason === 'select-failed') {
+          log(`      ! ${label} 切换线路失败：${sw.detail}，继续当前线路`);
+        } else {
+          cdnExhausted = true;
+          const why = sw.reason === 'no-alternate' ? '没有其它可切换的公网线路' : `读取线路失败（${sw.detail}）`;
+          log(`      ! ${label} 播放偏慢（${actual}s/s）但${why}，继续当前线路`);
+        }
+      }
+    }
+    prevT = o.t;
+    prevWall = now;
+
     if (o.t > last + 1) { last = o.t; stall = 0; } else stall++;
     if (stall >= 5) {
       await s.ev(jsHeartbeat(idx));
@@ -243,8 +332,9 @@ async function doSection(s, kid, name) {
       log(`  · [${tab.i}/${tabs.length}] ${label} type=${job.type}${job.cond ? ' 条件: ' + job.cond : ''}`);
 
       if (job.type === 'video' || job.type === 'audio') {
-        const r = await playVideo(s, job.i - 1, label);
+        const r = await playVideo(s, job.i - 1, label, job.type === 'video');
         if (r.ok) {
+          delete progress.failed[key];
           progress.done[key] = { title: label, type: job.type, dur: r.dur, at: nowStr() };
           log(`  ✓ ${label} 完成（${Math.round((r.dur || 0) / 60)} 分钟视频，用时 ${Math.round((r.sec || 0) / 60)} 分钟${r.why === 'ended-unverified' ? '，完成标记待目录核对' : ''}）`);
         } else {

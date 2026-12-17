@@ -97,6 +97,11 @@ function connectUpstream() {
   ws.onclose = () => {
     log('上游断开，5s 后重连');
     if (up === ws) up = null;
+    // 上游已经断开时，旧请求不会再有响应：立刻回错，别让下游脚本永久挂起。
+    for (const [id, { client, origId }] of pending) {
+      pending.delete(id);
+      send(client, { id: origId, error: { message: 'CDP 上游连接断开，请重跑当前命令' } });
+    }
     setTimeout(connectUpstream, 5000);
   };
 }
@@ -133,7 +138,13 @@ server.on('upgrade', (req, socket) => {
     if (up && up.readyState === 1) send(up, m);
     else queue.push(m);
   };
-  client.onclose = () => { clients.delete(client); log('下游脚本断开（剩 ' + clients.size + '）'); };
+  client.onclose = () => {
+    clients.delete(client);
+    for (const [id, entry] of pending) {
+      if (entry.client === client) pending.delete(id);
+    }
+    log('下游脚本断开（剩 ' + clients.size + '）');
+  };
 });
 
 // 极简 WebSocket 服务端帧处理（文本帧 / 分片 / ping / close）

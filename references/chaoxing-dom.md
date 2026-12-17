@@ -93,3 +93,17 @@ studentstudy（父页）
 16. **截图读题要加宽视口**：默认工作 tab 视口可能只有约 758×486 且横向滚动，吸顶头和左缘悬浮工具条会挡住题干。先 `Emulation.setDeviceMetricsOverride({width:1500,height:1200,deviceScaleFactor:1,mobile:false})`，再 `scrollIntoView` 后回退约 190px，即可完整读题。
 17. **每次新建 CDP WebSocket 都会触发 Chrome「允许调试」授权**：用 `scripts/relay.mjs` 常驻一条上游连接，脚本统一走 `ws://127.0.0.1:9333`，`lib-cdp.mjs` 已自动优先中继、失败回落直连。
 18. **部分「专题测验」不单独计任务点**：随章节任务点一起判完成，`verify` 不列出就不用单独做。
+
+## 2026-12-15 补充（心理课全量视频实测）
+
+19. **视频线路 API**：在视频任务 `.ans-attach-ct iframe` 的文档里，`document.querySelector('.video-js').player` 是 Video.js 实例。`player.currentPlayline()` 返回当前线路；`player.options_.playlines` 实测有三项：
+
+    | 数组下标 | label | prefix | 说明 |
+    |---|---|---|---|
+    | 0 | 公网1 | s2 | `s2.cldisk.com`，当时被限速到约 157 KB/s |
+    | 1 | 公网2 | s1 | `s1.cldisk.com`，当时约 883 KB/s |
+    | 2 | 本校 | s0 | `url` 为 `http://10.x.x.x`，非校园网不要选 |
+
+    `player.selectCDN(i)` 的参数是**数组下标 i**，不是 `indexorder`（0 和 1 在两处重复，易踩坑）；只选 `ispublic: true` 的线。它切线路时保持 `currentTime`，不丢播放进度（2026-12-15 在 t≈32s 处实测从 s2 切 s1 后继续）。不要手改 `src`、不要 seek 进度或改倍速。
+20. **2x 慢速与风控的区分**：`video.playbackRate` 已是 2、`paused=false`、`visibilityState=visible`，但 6 秒只前进 2~4 秒且 `buffered` 增长缓慢，是线路吞吐问题，不是多终端登录。此时 `drive.mjs` 会调官方 `selectCDN()`，日志 `⇄ 切换官方线路`；风控则是页面跳到 `detect.chaoxing.com`、`Runtime.evaluate` 超时无响应。
+21. **targetId 会随 Chrome 重启/会话恢复变化**：旧 `worker-tab.txt` 里的 id 可能 `No target with given id found`，但恢复后的 Chrome 里仍有原 `studentstudy` 页（`chapterId=...&courseId=...`）。`lib-cdp.mjs` 会从 `Target.getTargets` 里选同 `courseId` 的学习页接管并更新 `worker-tab.txt`；只有不存在学习页才新建。不要接管课程首页、`detect` 页或其他课程页。
