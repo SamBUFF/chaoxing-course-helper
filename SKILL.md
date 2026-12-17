@@ -110,7 +110,7 @@ node "$SK/scripts/drive.mjs" visit                    # 把无任务点的小节
 - **后台保活用 `Emulation.setFocusEmulationEnabled(true)`**：让后台 tab 的 `document.visibilityState` 变成 `visible`，视频不会因窗口被遮挡而暂停，也不抢用户焦点。焦点模拟随连接断开失效，脚本每次连接都会重设。**所以只有 `run` 在跑的时候才有保活；`open/shot/fill/submit` 这类短连接命令办完事就断开，属正常现象，不是保活失效。**
 - 视频：先 `muted = true` 再 `play()`（否则被自动播放策略静默拦下，readyState 卡 0）；**500ms 心跳**检测 `paused` 就再 play、`playbackRate` 不是 2 就设回 2；倍速上限 2x。
 - **视频慢先查 CDN 线路，不要误判成风控（2026-12-15 实测）**：2x 设置生效但每 30 秒只前进 10~20 秒，通常是当前公网线路限速。心理课实测 `公网1 / s2.cldisk.com` 约 157 KB/s：一条 4 分钟视频用了 9 分钟才完成，另一条约 5 分钟视频跑近 12 分钟仍超时；同网络 `公网2 / s1.cldisk.com` 约 883 KB/s，用播放器官方 `selectCDN()` 切过去后恢复约 2x、不丢当前进度，随后 4 分钟视频约 2 分钟完成。`drive.mjs run` 已自动检测连续偏慢并依次试切**公开**线路，日志出现 `⇄ … 切换官方线路`；没有其它公网线路才继续等待。
-- **断线恢复**：浏览器/工具重启后旧 `targetId` 可能失效，但原来的 `studentstudy` 页还在。重起中继后直接重跑 `verify` 或 `run`；`lib-cdp.mjs` 会按 `state.json` 的 `courseid` 自动接管同课程学习页，不会误碰课程首页或新建重复 tab。**不要手工改 `worker-tab.txt`。**
+- **断线恢复**：浏览器/工具重启后旧 `targetId` 可能失效，但原来的 `studentstudy` 页还在。重起中继后直接重跑 `verify` 或 `run`；`lib-cdp.mjs` 会按 `state.json` 的 `courseid` 自动接管同课程学习页，不会误碰课程首页或新建重复 tab。接管恢复的是工作 tab，随后 `verify`/`run` 会重新导航；已学进度以平台 `verify` 的 N/M 为准，不承诺保留播放器内的本地 `currentTime`。**不要手工改 `worker-tab.txt`。**
 - 文档（PPT/PDF）：不读内容，直接触发页面自己遮罩的 onclick `unMaskAndFinishJob()`（等价人工点「阅读」），再用模块内 `checkJobFinish()` 校验，返回 `already` 或 `after:true` 即完成。
 - 参考量级：2026-10-29 另一门 139 任务点（约 40 个视频）两轮约 100 分钟；2026-12-15 心理课 17.1–17.13 补 92 个任务点（103 个视频卡）约 4 小时，其中被 `公网1` 限速明显拖慢。耗时取决于视频总时长和线路，用 `run_in_background` 跑，靠 `.chaoxing/study.log` 观察，不要在前台干等。
 - 遇到「章节测验 / 作业」卡会被跳过并提示交给 `quizcard.mjs`。

@@ -58,7 +58,8 @@ let up = null;
 let seq = 0;
 const pending = new Map(); // upstreamId -> { client, origId }
 const clients = new Set();
-const queue = []; // 上游未就绪时暂存
+let queue = []; // 首次连接（等待用户点「允许调试」）时暂存 { client, msg }
+let hadUpstream = false; // 是否曾成功连接过 Chrome；断线重连期间不再无限排队新请求
 
 function send(ws, obj) {
   try {
@@ -78,14 +79,16 @@ function connectUpstream() {
   const ws = new WebSocket(url);
   up = ws;
   ws.onopen = () => {
+    hadUpstream = true;
     log('上游已连接（若 Chrome 弹出授权，点这一次即可，之后不再弹）');
-    while (queue.length) send(up, queue.shift());
+    while (queue.length) send(up, queue.shift().msg);
   };
   ws.onerror = () => log('上游连接错误');
   ws.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
-    if (m.id !== undefined && pending.has(m.id)) {
+    if (m.id !== undefined) {
+      if (!pending.has(m.id)) return; // 已取消/已拒绝的旧请求迟到响应，丢弃，绝不广播给新客户端
       const { client, origId } = pending.get(m.id);
       pending.delete(m.id);
       m.id = origId;
@@ -95,12 +98,17 @@ function connectUpstream() {
     for (const c of clients) send(c, m); // 事件广播（脚本一般用不到）
   };
   ws.onclose = () => {
+    if (up !== ws) return;
+    up = null;
     log('上游断开，5s 后重连');
-    if (up === ws) up = null;
-    // 上游已经断开时，旧请求不会再有响应：立刻回错，别让下游脚本永久挂起。
-    for (const [id, { client, origId }] of pending) {
-      pending.delete(id);
-      send(client, { id: origId, error: { message: 'CDP 上游连接断开，请重跑当前命令' } });
+    if (hadUpstream) {
+      // 上游已经断开时，旧请求不会再有响应：立刻回错，别让下游脚本永久挂起。
+      // 被拒绝的排队请求也必须清掉，绝不能重连后再补发（可能重复执行有副作用的操作）。
+      for (const [id, { client, origId }] of pending) {
+        pending.delete(id);
+        send(client, { id: origId, error: { message: 'CDP 上游连接断开，请重跑当前命令' } });
+      }
+      queue = [];
     }
     setTimeout(connectUpstream, 5000);
   };
@@ -131,18 +139,25 @@ server.on('upgrade', (req, socket) => {
     let m;
     try { m = JSON.parse(text); } catch { return; }
     if (m.id !== undefined) {
+      // 首次连接可能正在等用户点「允许调试」，可排队；曾经连上后又断开则直接回错，
+      // 不把新命令无限挂在 queue 里，也不在重连后自动重放这类命令。
+      if (hadUpstream && !(up && up.readyState === 1)) {
+        send(client, { id: m.id, error: { message: 'CDP 上游正在重连，请稍后重跑当前命令' } });
+        return;
+      }
       const upId = ++seq;
       pending.set(upId, { client, origId: m.id });
       m.id = upId;
     }
     if (up && up.readyState === 1) send(up, m);
-    else queue.push(m);
+    else queue.push({ client, msg: m });
   };
   client.onclose = () => {
     clients.delete(client);
     for (const [id, entry] of pending) {
       if (entry.client === client) pending.delete(id);
     }
+    queue = queue.filter((entry) => entry.client !== client);
     log('下游脚本断开（剩 ' + clients.size + '）');
   };
 });

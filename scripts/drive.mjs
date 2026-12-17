@@ -206,12 +206,12 @@ async function trySwitchCdn(s, idx, tried) {
   if (current) tried.add(current);
   const next = pickNextPlayline(st.lines, current, tried);
   if (!next) return { ok: false, reason: 'no-alternate' };
-  tried.add(next.prefix);
   let res;
   try { res = JSON.parse(await s.ev(jsSelectCdn(idx, next.index))); }
   catch (e) { return { ok: false, reason: 'select-failed', detail: e.message, attempted: next }; }
   if (!res || !res.ok) return { ok: false, reason: 'select-failed', detail: res?.err || 'unknown', attempted: next };
   await sleep(1500);
+  tried.add(next.prefix); // 只有真正切换成功才标记已试过；失败候选留待退避后重试
   return { ok: true, ...next };
 }
 
@@ -224,6 +224,8 @@ async function playVideo(s, idx, label, allowCdn = true) {
   let prevT = null, prevWall = Date.now(), slowSamples = 0;
   const triedCdn = new Set();
   let cdnExhausted = false;
+  let cdnRetryAfter = 0;
+  let cdnFailures = 0;
   for (let tick = 0; tick < 4000; tick++) {
     await sleep(6000);
     const now = Date.now();
@@ -260,24 +262,34 @@ async function playVideo(s, idx, label, allowCdn = true) {
       if (isSlowPlayback({ advancedSeconds: advanced, elapsedSeconds: elapsed, playbackRate: o.r })) slowSamples++;
       else slowSamples = 0;
 
-      if (slowSamples >= 2 && !cdnExhausted) {
+      if (slowSamples >= 2 && !cdnExhausted && now >= cdnRetryAfter) {
         const actual = elapsed > 0 ? (advanced / elapsed).toFixed(2) : '?';
         const sw = await trySwitchCdn(s, idx, triedCdn);
         slowSamples = 0;
         if (sw.ok) {
           log(`      ⇄ ${label} 播放偏慢（${actual}s/s，${o.r}x 理论 ${o.r.toFixed(2)}）→ 切换官方线路：${sw.label}(${sw.prefix})`);
+          cdnFailures = 0;
           stall = 0;
           prevT = null;
           prevWall = Date.now();
           last = -1;
           continue;
         }
-        if (sw.reason === 'select-failed') {
-          log(`      ! ${label} 切换线路失败：${sw.detail}，继续当前线路`);
-        } else {
+        if (sw.reason === 'no-alternate') {
           cdnExhausted = true;
-          const why = sw.reason === 'no-alternate' ? '没有其它可切换的公网线路' : `读取线路失败（${sw.detail}）`;
-          log(`      ! ${label} 播放偏慢（${actual}s/s）但${why}，继续当前线路`);
+          log(`      ! ${label} 播放偏慢（${actual}s/s），没有其它可切换的公网线路，继续当前线路`);
+        } else {
+          cdnFailures++;
+          const why = sw.reason === 'select-failed'
+            ? `切换 ${sw.attempted?.label || ''}(${sw.attempted?.prefix || '?'}) 失败：${sw.detail}`
+            : `读取线路失败：${sw.detail}`;
+          if (cdnFailures >= 3) {
+            cdnExhausted = true;
+            log(`      ! ${label} ${why}；已连续失败 ${cdnFailures} 次，继续当前线路`);
+          } else {
+            cdnRetryAfter = Date.now() + 30000;
+            log(`      ! ${label} ${why}；30 秒后重试，不放弃该线路`);
+          }
         }
       }
     }

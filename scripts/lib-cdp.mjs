@@ -16,7 +16,8 @@
  * 工作 tab 的恢复（2026-12-15 实测）：
  *   Chrome 重启 / 会话恢复后，旧 targetId 会失效，但原来的 studentstudy 页仍在。
  *   connect() 在旧 id 附加失败时，会按 .chaoxing/state.json 的 courseid 找回同课程
- *   的学习页并接管，避免误建新 tab、把已经看了大半的视频丢失进度。
+ *   的学习页并接管，避免误建新 tab、把旧学习页留在后台。接管只是恢复工作 tab；
+ *   后续 verify/run 会重新导航，实际学习进度仍以平台 verify 的 N/M 为准。
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -135,7 +136,9 @@ export async function openWs(wsUrl, targetFile) {
     try {
       const r = await send('Target.attachToTarget', { targetId, flatten: true });
       return r && r.sessionId ? r.sessionId : '';
-    } catch {
+    } catch (e) {
+      // 仅把「该 target 不存在」当作可恢复错误；连接断开等传输错误要向上抛，交给 connect 换通道重试。
+      if (ws.readyState !== 1) throw e;
       return '';
     }
   };
